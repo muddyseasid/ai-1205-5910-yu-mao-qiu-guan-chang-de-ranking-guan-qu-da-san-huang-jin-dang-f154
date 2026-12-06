@@ -1,0 +1,34 @@
+[
+  {
+    "request_id": "REQ-20261205-1825",
+    "player_id": "PLY-88412",
+    "query_district": "chaoyang",
+    "query_time_hhmm": "18:25",
+    "preferred_surface": "wooden_maple",
+    "max_distance_km": 8.0,
+    "top_k": 8,
+    "district_quota_weights": {
+      "chaoyang": 0.34,
+      "haidian": 0.28,
+      "xicheng": 0.16,
+      "dongcheng": 0.12,
+      "fengtai": 0.10
+    }
+  },
+  {
+    "request_id": "REQ-20261205-2145",
+    "player_id": "PLY-33091",
+    "query_district": "haidian",
+    "query_time_hhmm": "21:45",
+    "preferred_surface": "pvc_mat",
+    "max_distance_km": 10.0,
+    "top_k": 6,
+    "district_quota_weights": {
+      "chaoyang": 0.25,
+      "haidian": 0.40,
+      "xicheng": 0.15,
+      "dongcheng": 0.10,
+      "fengtai": 0.10
+    }
+  }
+]

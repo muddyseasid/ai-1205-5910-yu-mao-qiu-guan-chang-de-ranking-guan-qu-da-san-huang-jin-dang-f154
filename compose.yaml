@@ -1,0 +1,24 @@
+services:
+  badminton-court-rank:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: badminton-court-rank:local
+    ports:
+      - "${PORT:-18710}:8000"
+    environment:
+      PORT: "8000"
+      PYTHONPATH: "/app/src"
+      COURT_DB_PATH: "/app/var/badminton_rank.db"
+      COURT_CONFIG_DIR: "/app/configs"
+    volumes:
+      - court_rank_var:/app/var
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  court_rank_var:

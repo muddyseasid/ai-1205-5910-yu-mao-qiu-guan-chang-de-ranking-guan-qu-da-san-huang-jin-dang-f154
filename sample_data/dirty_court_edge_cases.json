@@ -1,0 +1,80 @@
+{
+  "empty_candidates_case": {
+    "request_id": "REQ-DEGRADED-EMPTY",
+    "player_id": "PLY-00001",
+    "query_time_hhmm": "19:00",
+    "top_k": 5,
+    "candidates": []
+  },
+  "dirty_and_ood_candidates_case": {
+    "request_id": "REQ-DEGRADED-OOD",
+    "player_id": "PLY-00002",
+    "query_time_hhmm": "18:00",
+    "top_k": 5,
+    "candidates": [
+      {
+        "court_id": "CT-OOD-901",
+        "venue_id": "VN-ANOMALY",
+        "venue_name": "异常超高层离群馆",
+        "district_code": "chaoyang",
+        "brand_code": "anomaly_brand",
+        "surface_type": "wooden_maple",
+        "ceiling_height_m": 42.0,
+        "lighting_lux": 4800.0,
+        "distance_km": 95.0,
+        "hourly_price_cny": 1990.0,
+        "vacant_court_count": 2,
+        "total_court_count": 2,
+        "cancel_rate": 0.85,
+        "historical_pos": 15,
+        "exposure_propensity": 0.0,
+        "slot_start_hhmm": "18:00",
+        "minutes_to_kickoff": 15,
+        "historical_ctr": 0.10,
+        "historical_rebook": 0.10
+      },
+      {
+        "court_id": "CT-NAN-902",
+        "venue_id": "VN-DIRTY",
+        "venue_name": "缺损指标球馆",
+        "district_code": "haidian",
+        "brand_code": "dirty_brand",
+        "surface_type": "unknown_surface",
+        "ceiling_height_m": null,
+        "lighting_lux": "NaN",
+        "distance_km": -3.2,
+        "hourly_price_cny": 95.0,
+        "vacant_court_count": 3,
+        "total_court_count": 6,
+        "cancel_rate": null,
+        "historical_pos": 4,
+        "exposure_propensity": 0.01,
+        "slot_start_hhmm": "22:00",
+        "minutes_to_kickoff": -10,
+        "historical_ctr": 0.22,
+        "historical_rebook": 0.40
+      },
+      {
+        "court_id": "CT-VALID-903",
+        "venue_id": "VN-NORMAL",
+        "venue_name": "常青羽球馆(亚运村)",
+        "district_code": "chaoyang",
+        "brand_code": "changqing",
+        "surface_type": "pvc_mat",
+        "ceiling_height_m": 10.2,
+        "lighting_lux": 550.0,
+        "distance_km": 2.4,
+        "hourly_price_cny": 108.0,
+        "vacant_court_count": 4,
+        "total_court_count": 10,
+        "cancel_rate": 0.04,
+        "historical_pos": 2,
+        "exposure_propensity": 0.72,
+        "slot_start_hhmm": "19:15",
+        "minutes_to_kickoff": 30,
+        "historical_ctr": 0.27,
+        "historical_rebook": 0.50
+      }
+    ]
+  }
+}

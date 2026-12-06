@@ -1,0 +1,25 @@
+{
+  "initial_policy": {
+    "policy_version": "v1.0.0",
+    "revision": 1,
+    "district_window_size": 3,
+    "brand_window_size": 2,
+    "district_repeat_penalty": 0.18,
+    "brand_repeat_penalty": 0.12,
+    "prime_start_minute": 1080,
+    "prime_end_minute": 1320,
+    "prime_urgency_boost": 0.16,
+    "urgency_half_life_minutes": 45.0,
+    "max_kickoff_horizon_minutes": 180,
+    "circuit_breaker_open": false,
+    "min_floor_per_district": 1,
+    "max_cap_per_district": 5
+  },
+  "district_quota_weights": {
+    "chaoyang": 0.34,
+    "haidian": 0.28,
+    "xicheng": 0.16,
+    "dongcheng": 0.12,
+    "fengtai": 0.10
+  }
+}
