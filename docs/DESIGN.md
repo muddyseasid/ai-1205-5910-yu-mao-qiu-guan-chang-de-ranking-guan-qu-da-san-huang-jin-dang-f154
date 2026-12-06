@@ -14,11 +14,12 @@
 
 | 子系统 | 核心职责 | 调用入口 | 关键源码 | 对应测试 |
 | --- | --- | --- | --- | --- |
-| `court_feature_builder` | 场地材质/层高/照度/空余片数特征构建与空候选保护 | 模块门面 `service.py` | `src/badminton_court_rank/court_feature_builder/__init__.py`, `src/badminton_court_rank/court_feature_builder/contracts.py`, `src/badminton_court_rank/court_feature_builder/feature_extractor.py`, `src/badminton_court_rank/court_feature_builder/service.py` | `tests/test_court_feature_builder.py` |
+| `query_time_horizon` | 按查询时刻重算倒计时、可订状态与通勤可达性四层划分 | 模块门面 `service.py` | `src/badminton_court_rank/query_time_horizon/__init__.py`, `src/badminton_court_rank/query_time_horizon/contracts.py`, `src/badminton_court_rank/query_time_horizon/horizon.py`, `src/badminton_court_rank/query_time_horizon/service.py` | `tests/test_query_time_horizon.py` |
+| `court_feature_builder` | 场地材质/层高/照度/空余片数特征构建、M0 倒计时覆盖与空候选保护 | 模块门面 `service.py` | `src/badminton_court_rank/court_feature_builder/__init__.py`, `src/badminton_court_rank/court_feature_builder/contracts.py`, `src/badminton_court_rank/court_feature_builder/feature_extractor.py`, `src/badminton_court_rank/court_feature_builder/service.py` | `tests/test_court_feature_builder.py` |
 | `shuttle_mtl_scorer` | 下单率+复订率双目标精排、IPS 纠偏、max-shift Softmax 与 OOD 拒识 | 模块门面 `service.py` | `src/badminton_court_rank/shuttle_mtl_scorer/__init__.py`, `src/badminton_court_rank/shuttle_mtl_scorer/contracts.py`, `src/badminton_court_rank/shuttle_mtl_scorer/mtl_ranker.py`, `src/badminton_court_rank/shuttle_mtl_scorer/service.py` | `tests/test_shuttle_mtl_scorer.py` |
 | `venue_diversity_window` | 馆区与连锁品牌滑动打散窗重排与哈希失效刷新 | 模块门面 `service.py` | `src/badminton_court_rank/venue_diversity_window/__init__.py`, `src/badminton_court_rank/venue_diversity_window/contracts.py`, `src/badminton_court_rank/venue_diversity_window/scatter_reranker.py`, `src/badminton_court_rank/venue_diversity_window/service.py` | `tests/test_venue_diversity_window.py` |
 | `prime_slot_urgency` | 18:00–22:00 半开黄金档窗口与临近开场加权衰减 | 模块门面 `service.py` | `src/badminton_court_rank/prime_slot_urgency/__init__.py`, `src/badminton_court_rank/prime_slot_urgency/contracts.py`, `src/badminton_court_rank/prime_slot_urgency/urgency_decay.py`, `src/badminton_court_rank/prime_slot_urgency/service.py` | `tests/test_prime_slot_urgency.py` |
-| `booking_quota_allocator` | 按馆区展示权重执行最大余额法分配并断言配额守恒 | 模块门面 `service.py` | `src/badminton_court_rank/booking_quota_allocator/__init__.py`, `src/badminton_court_rank/booking_quota_allocator/contracts.py`, `src/badminton_court_rank/booking_quota_allocator/quota_balancer.py`, `src/badminton_court_rank/booking_quota_allocator/service.py` | `tests/test_booking_quota_allocator.py` |
+| `booking_quota_allocator` | 按馆区锚点重定基权重、最大余额法分配、通勤分层选场并断言配额守恒 | 模块门面 `service.py` | `src/badminton_court_rank/booking_quota_allocator/__init__.py`, `src/badminton_court_rank/booking_quota_allocator/contracts.py`, `src/badminton_court_rank/booking_quota_allocator/quota_balancer.py`, `src/badminton_court_rank/booking_quota_allocator/weight_rebaser.py`, `src/badminton_court_rank/booking_quota_allocator/service.py` | `tests/test_booking_quota_allocator.py`, `tests/test_quota_rebase_and_commute.py` |
 | `court_policy_versions` | SQLite WAL `BEGIN IMMEDIATE` 乐观锁发版/回滚/熔断与哈希广播 | 模块门面 `service.py` | `src/badminton_court_rank/court_policy_versions/__init__.py`, `src/badminton_court_rank/court_policy_versions/contracts.py`, `src/badminton_court_rank/court_policy_versions/policy_wal_store.py`, `src/badminton_court_rank/court_policy_versions/service.py` | `tests/test_court_policy_versions.py` |
 | `court_rank_evidence` | 精排与重排因果凭证台账与原子 JSON 导出 | 模块门面 `service.py` | `src/badminton_court_rank/court_rank_evidence/__init__.py`, `src/badminton_court_rank/court_rank_evidence/contracts.py`, `src/badminton_court_rank/court_rank_evidence/evidence_ledger.py`, `src/badminton_court_rank/court_rank_evidence/service.py` | `tests/test_court_rank_evidence.py` |
 
@@ -30,11 +31,12 @@ core (court_wal_db)
 ├──> court_policy_versions (M6)
 │ ├──> venue_diversity_window (M3) ──┐
 │ └──> prime_slot_urgency (M4) ──────┼──> booking_quota_allocator (M5)
-└──> court_feature_builder (M1) │
-└──> shuttle_mtl_scorer (M2) ──────┴──> court_rank_evidence (M7)
+└──> query_time_horizon (M0)         │
+     └──> court_feature_builder (M1) │
+          └──> shuttle_mtl_scorer (M2) ┴──> court_rank_evidence (M7)
 ```
 
-所有跨模块导入严格限制在 `__init__.py`、`contracts.py` 与 `service.py` 门面文件内，无循环依赖且无私有算法穿透。
+M0 在每次请求最前端按 `query_time_hhmm` 重算倒计时并标注通勤可达分层，其注解经 M1→M2→M3→M4 不可变透传至 M5 分层选场；所有跨模块导入严格限制在 `__init__.py`、`contracts.py` 与 `service.py` 门面文件内，无循环依赖且无私有算法穿透。
 
 ## 3. 边界条件与可靠性设计
 

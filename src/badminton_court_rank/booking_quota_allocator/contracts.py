@@ -54,6 +54,12 @@ class RankedBookingCourt:
     urgency_boost: float
     final_rank_score: float
     quota_bucket_source: str
+    is_query_bookable: bool = True
+    reach_tier: str = ""
+    within_commute_limit: bool = True
+    distance_over_limit_km: float = 0.0
+    commute_minutes: float = 0.0
+    countdown_refreshed: bool = False
 
     def to_dict(self) -> dict[str, float | int | str | bool]:
         """Serialize ranked court entry into a JSON-compatible dictionary."""
@@ -74,6 +80,12 @@ class RankedBookingCourt:
             "urgency_boost": self.urgency_boost,
             "final_rank_score": self.final_rank_score,
             "quota_bucket_source": self.quota_bucket_source,
+            "is_query_bookable": self.is_query_bookable,
+            "reach_tier": self.reach_tier,
+            "within_commute_limit": self.within_commute_limit,
+            "distance_over_limit_km": self.distance_over_limit_km,
+            "commute_minutes": self.commute_minutes,
+            "countdown_refreshed": self.countdown_refreshed,
         }
 
 
@@ -91,3 +103,8 @@ class QuotaAllocationResult:
     district_allocations: tuple[DistrictQuotaAllocation, ...]
     selected_courts: tuple[RankedBookingCourt, ...] = ()
     quota_metadata: dict[str, int] = field(default_factory=dict)
+    query_district: str = ""
+    quota_weights_rebased: bool = False
+    effective_district_weights: dict[str, float] = field(default_factory=dict)
+    within_commute_selected: int = 0
+    reachable_overflow_selected: int = 0

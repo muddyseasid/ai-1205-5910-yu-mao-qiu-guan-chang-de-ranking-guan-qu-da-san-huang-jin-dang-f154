@@ -155,8 +155,14 @@ def score_feature_batch(
             debiased = min(0.999, blended_prob * ips_boost)
             combined_logit = config.booking_weight * book_logit + config.rebook_weight * rebook_logit
 
-        # Sold-out courts (0 vacant) are heavily suppressed so bookable courts surface first
+        # Sold-out courts (0 vacant) are heavily suppressed so bookable courts surface first.
         if vec.vacant_court_count <= 0:
+            debiased *= 0.15
+            combined_logit -= 4.0
+
+        # M0: courts that are expired or physically unreachable at query time are
+        # hard-suppressed so they can never outrank a reachable, bookable court.
+        if not vec.is_query_bookable:
             debiased *= 0.15
             combined_logit -= 4.0
 
@@ -214,6 +220,11 @@ def score_feature_batch(
                     "ips_weight": round(ips_w, 4),
                     "softmax_prob": round(prob, 6),
                 },
+                countdown_refreshed=vec.countdown_refreshed,
+                is_query_bookable=vec.is_query_bookable,
+                reach_tier=vec.reach_tier,
+                distance_over_limit_km=vec.distance_over_limit_km,
+                commute_minutes=vec.commute_minutes,
             )
         )
 

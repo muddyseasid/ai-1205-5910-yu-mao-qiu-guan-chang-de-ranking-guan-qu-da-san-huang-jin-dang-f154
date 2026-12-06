@@ -61,6 +61,12 @@ class ScoredCourtCandidate:
     ood_max_z: float
     ood_reason: str = ""
     score_breakdown: dict[str, float] = field(default_factory=dict)
+    # M0 query-time horizon annotations propagated toward M5 selection.
+    countdown_refreshed: bool = False
+    is_query_bookable: bool = True
+    reach_tier: str = ""
+    distance_over_limit_km: float = 0.0
+    commute_minutes: float = 0.0
 
 
 @dataclass(frozen=True)

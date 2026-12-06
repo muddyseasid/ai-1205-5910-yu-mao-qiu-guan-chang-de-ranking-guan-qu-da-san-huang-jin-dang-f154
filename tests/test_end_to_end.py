@@ -52,6 +52,93 @@ class TestEndToEndCourtRanking(unittest.TestCase):
             self.assertEqual(rolled["propagated_hashes"]["prime_slot_urgency"], rb_hash)
             self.assertEqual(rolled["propagated_hashes"]["court_rank_evidence"], rb_hash)
 
+    def test_query_time_refresh_rebases_quota_and_layers_commuting_selection(self) -> None:
+        """M0-M5: refreshed countdown drives bookability, quota rebasing, and tiered fill."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db_path = Path(tmp_dir) / "horizon.db"
+            engine = CourtRankingEngine(db_path=db_path)
+            venues = load_json_file(REPO_ROOT / "sample_data" / "badminton_venues.json")
+
+            # A late query invalidates the source countdowns: 18:00-19:00 slots expire.
+            payload = {
+                "request_id": "REQ-HORIZON",
+                "player_id": "PLY-H",
+                "query_time_hhmm": "19:10",
+                "query_district": "haidian",
+                "max_distance_km": 4.0,
+                "commute_speed_kmh": 24.0,
+                "commute_buffer_minutes": 10,
+                "top_k": 8,
+                "district_quota_weights": {
+                    "chaoyang": 0.34,
+                    "haidian": 0.28,
+                    "xicheng": 0.16,
+                    "dongcheng": 0.12,
+                    "fengtai": 0.10,
+                },
+                "candidates": venues,
+            }
+            res = engine.rerank(payload)
+
+            self.assertTrue(res["query_time_valid"])
+            self.assertEqual(res["countdown_refreshed_count"], len(venues))
+            self.assertGreater(res["expired_candidate_count"], 0)
+            # Quota weights are rebased around haidian as the anchor district.
+            self.assertTrue(res["quota_weights_rebased"])
+            self.assertAlmostEqual(res["effective_district_weights"]["haidian"], 0.5, places=5)
+            # Every selected court carries refreshed countdown and a reachability tier.
+            for court in res["selected_courts"]:
+                self.assertTrue(court["countdown_refreshed"])
+                self.assertTrue(court["is_query_bookable"])
+                self.assertIn(court["reach_tier"], ("within_commute", "reachable_overflow"))
+            # Within-commute courts dominate; overflow only backfills remaining seats.
+            self.assertGreaterEqual(res["within_commute_selected"], res["reachable_overflow_selected"])
+            self.assertEqual(
+                res["within_commute_selected"] + res["reachable_overflow_selected"],
+                res["effective_total_slots"],
+            )
+            self.assertTrue(res["conservation_verified"])
+
+    def test_unreachable_far_court_is_excluded_rather_than_padded(self) -> None:
+        """A court the player cannot reach before kickoff never makes the ranking."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            engine = CourtRankingEngine(db_path=Path(tmp_dir) / "rush.db")
+            candidates = [
+                {
+                    "court_id": "CT-REACHABLE",
+                    "district_code": "chaoyang",
+                    "slot_start_hhmm": "20:00",
+                    "distance_km": 2.0,
+                    "vacant_court_count": 3,
+                    "minutes_to_kickoff": 60,
+                },
+                {
+                    "court_id": "CT-TOO-RUSH",
+                    "district_code": "haidian",
+                    "slot_start_hhmm": "19:20",
+                    "distance_km": 8.0,
+                    "vacant_court_count": 3,
+                    "minutes_to_kickoff": 60,
+                },
+            ]
+            res = engine.rerank(
+                {
+                    "request_id": "REQ-RUSH",
+                    "query_time_hhmm": "19:10",
+                    "max_distance_km": 4.0,
+                    "commute_speed_kmh": 24.0,
+                    "commute_buffer_minutes": 5,
+                    "top_k": 5,
+                    "candidates": candidates,
+                }
+            )
+            selected_ids = {c["court_id"] for c in res["selected_courts"]}
+            self.assertIn("CT-REACHABLE", selected_ids)
+            self.assertNotIn("CT-TOO-RUSH", selected_ids)
+            self.assertEqual(res["unreachable_candidate_count"], 1)
+            # The list stays short instead of padding with an unreachable court.
+            self.assertEqual(res["effective_total_slots"], 1)
+
     def test_cli_demo_returns_valid_ranked_court_payload(self) -> None:
         """CLI demo executes cleanly and produces conserved top-k court rankings."""
         out = run_demo()
@@ -73,9 +160,13 @@ class TestEndToEndCourtRanking(unittest.TestCase):
         self.assertTrue(ood_res["degraded_mode"])
         self.assertEqual(ood_res["attribution"]["ood_rejected_count"], 1)
         by_id = {c["court_id"]: c for c in ood_res["selected_courts"]}
-        self.assertTrue(by_id["CT-OOD-901"]["is_ood"])
-        self.assertTrue(by_id["CT-OOD-901"]["is_prime_window"])   # 18:00 inside [18:00, 22:00)
-        self.assertFalse(by_id["CT-NAN-902"]["is_prime_window"])  # 22:00 outside [18:00, 22:00)
+        # The 95km OOD venue is physically unreachable before kickoff, so M0/M5
+        # exclude it from the ranking rather than padding the list with it.
+        self.assertNotIn("CT-OOD-901", by_id)
+        self.assertEqual(ood_res["unreachable_candidate_count"], 1)
+        self.assertEqual(ood_res["effective_total_slots"], 2)
+        self.assertTrue(by_id["CT-NAN-902"]["is_prime_window"] is False)  # 22:00 outside [18:00, 22:00)
+        self.assertTrue(by_id["CT-VALID-903"]["within_commute_limit"])
 
     def test_cli_rerank_and_deploy_policy_commands(self) -> None:
         """CLI rerank exports atomic evidence JSON and deploy-policy updates WAL revision."""

@@ -27,6 +27,7 @@ from .court_policy_versions import (
 )
 from .court_rank_evidence import CourtRankEvidenceService
 from .prime_slot_urgency import PrimeSlotUrgencyService
+from .query_time_horizon import QueryTimeHorizonService
 from .shuttle_mtl_scorer import ShuttleMtlScorerService
 from .venue_diversity_window import VenueDiversityWindowService
 
@@ -59,6 +60,7 @@ class CourtRankingEngine:
             defaults_cfg,
             reference_stats=self.feature_service.get_reference_stats(),
         )
+        self.horizon_service = QueryTimeHorizonService.from_defaults_config(defaults_cfg)
         self.policy_service = CourtPolicyVersionsService(
             db=self.db,
             initial_policy=policies_cfg.get("initial_policy", {}),
@@ -84,7 +86,7 @@ class CourtRankingEngine:
         request_payload: Mapping[str, Any],
         export_path: str | Path | None = None,
     ) -> dict[str, Any]:
-        """Execute end-to-end M1-M5 ranking pipeline and persist M7 evidence."""
+        """Execute end-to-end M0-M5 ranking pipeline and persist M7 evidence."""
         with self._lock:
             request_id = str(request_payload.get("request_id", "REQ-HTTP-001")).strip() or "REQ-HTTP-001"
             player_id = str(request_payload.get("player_id", "PLY-ANON")).strip() or "PLY-ANON"
@@ -98,9 +100,25 @@ class CourtRankingEngine:
             self.urgency_service.on_policy_updated(policy)
             self.evidence_service.on_policy_updated(policy)
 
+            # M0: refresh countdowns against this query's instant and tier reachability.
+            horizon_context = self.horizon_service.build_context(request_payload)
+            horizon_batch = self.horizon_service.evaluate(horizon_context, raw_candidates)
+            annotated_candidates = [
+                {
+                    **item.raw_candidate,
+                    "minutes_to_kickoff": item.minutes_to_kickoff,
+                    "refreshed_minutes_to_kickoff": item.minutes_to_kickoff,
+                    "is_query_bookable": item.is_bookable,
+                    "reach_tier": item.reach_tier,
+                    "distance_over_limit_km": item.distance_over_limit_km,
+                    "commute_minutes": item.commute_minutes,
+                }
+                for item in horizon_batch.items
+            ]
+
             feature_batch = self.feature_service.build_from_dicts(
                 request_id=request_id,
-                raw_candidates=raw_candidates,
+                raw_candidates=annotated_candidates,
                 preferred_surface=preferred_surface,
             )
             score_batch = self.mtl_service.score_batch(feature_batch)
@@ -112,6 +130,7 @@ class CourtRankingEngine:
                 district_weights=district_weights,
                 min_floor=policy.min_floor_per_district,
                 max_cap=policy.max_cap_per_district,
+                query_district=horizon_context.query_district,
             )
             evidence = self.evidence_service.record_pipeline_run(
                 request_id=request_id,
@@ -138,6 +157,22 @@ class CourtRankingEngine:
                 "policy_version": policy.policy_version,
                 "revision": policy.revision,
                 "config_hash": policy.config_hash,
+                "query_time_hhmm": horizon_batch.query_time_hhmm,
+                "query_time_valid": horizon_batch.query_time_valid,
+                "query_district": horizon_batch.query_district,
+                "commute_limit_km": horizon_batch.max_distance_km,
+                "commute_speed_kmh": horizon_batch.commute_speed_kmh,
+                "commute_buffer_minutes": horizon_batch.buffer_minutes,
+                "countdown_refreshed_count": horizon_batch.refreshed_countdown_count,
+                "bookable_candidate_count": horizon_batch.bookable_count,
+                "expired_candidate_count": horizon_batch.expired_count,
+                "within_commute_candidate_count": horizon_batch.within_commute_count,
+                "reachable_overflow_candidate_count": horizon_batch.reachable_overflow_count,
+                "unreachable_candidate_count": horizon_batch.unreachable_count,
+                "quota_weights_rebased": quota_result.quota_weights_rebased,
+                "effective_district_weights": quota_result.effective_district_weights,
+                "within_commute_selected": quota_result.within_commute_selected,
+                "reachable_overflow_selected": quota_result.reachable_overflow_selected,
                 "empty_guard_triggered": feature_batch.empty_guard_triggered,
                 "degraded_mode": evidence.degraded_mode,
                 "degraded_reason": evidence.degraded_reason,

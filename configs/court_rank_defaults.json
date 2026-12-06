@@ -23,5 +23,10 @@
     "ips_cap": 4.5,
     "ood_z_threshold": 3.8,
     "ood_fallback_prior": 0.32
+  },
+  "commuting": {
+    "default_max_distance_km": 8.0,
+    "commute_speed_kmh": 24.0,
+    "commute_buffer_minutes": 10
   }
 }

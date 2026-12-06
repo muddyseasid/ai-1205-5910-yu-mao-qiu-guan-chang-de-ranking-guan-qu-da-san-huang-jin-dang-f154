@@ -188,8 +188,21 @@ def build_feature_batch(
             min_bound=0.0,
             max_bound=1.0,
         )
+        # M0 query-time refresh takes precedence over the stale source countdown.
+        countdown_source = cand.minutes_to_kickoff
+        countdown_refreshed = False
+        if cand.refreshed_minutes_to_kickoff is not None and not isinstance(
+            cand.refreshed_minutes_to_kickoff, bool
+        ):
+            try:
+                refreshed_val = float(cand.refreshed_minutes_to_kickoff)
+            except (TypeError, ValueError):
+                refreshed_val = float("nan")
+            if math.isfinite(refreshed_val):
+                countdown_source = cand.refreshed_minutes_to_kickoff
+                countdown_refreshed = True
         minutes_left = sanitize_int(
-            cand.minutes_to_kickoff,
+            countdown_source,
             fallback=60,
             field_name="minutes_to_kickoff",
             sanitized_log=sanitized,
@@ -212,6 +225,23 @@ def build_feature_batch(
             min_bound=0.0,
             max_bound=1.0,
         )
+
+        over_limit = sanitize_float(
+            cand.distance_over_limit_km,
+            fallback=0.0,
+            field_name="distance_over_limit_km",
+            sanitized_log=[],
+            min_bound=0.0,
+        )
+        commute_mins = sanitize_float(
+            cand.commute_minutes,
+            fallback=0.0,
+            field_name="commute_minutes",
+            sanitized_log=[],
+            min_bound=0.0,
+        )
+        is_bookable = bool(cand.is_query_bookable) if cand.is_query_bookable is not None else True
+        reach_tier = cand.reach_tier.strip() if isinstance(cand.reach_tier, str) else ""
 
         ceiling_norm = min(1.0, max(0.0, (ceiling_h - 6.0) / 8.0))
         lighting_norm = min(1.0, max(0.0, (lux - 200.0) / 600.0))
@@ -259,6 +289,11 @@ def build_feature_batch(
                 normalized_features=norm_map,
                 sanitized_fields=tuple(sanitized),
                 preferred_surface_match=surface_match,
+                countdown_refreshed=countdown_refreshed,
+                is_query_bookable=is_bookable,
+                reach_tier=reach_tier,
+                distance_over_limit_km=over_limit,
+                commute_minutes=commute_mins,
             )
         )
 

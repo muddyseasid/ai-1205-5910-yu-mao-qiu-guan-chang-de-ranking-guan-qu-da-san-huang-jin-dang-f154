@@ -120,6 +120,11 @@ def apply_prime_slot_urgency(
                 final_rank_score=round(final_score, 6),
                 final_rank=0,
                 is_ood=item.is_ood,
+                countdown_refreshed=item.countdown_refreshed,
+                is_query_bookable=item.is_query_bookable,
+                reach_tier=item.reach_tier,
+                distance_over_limit_km=item.distance_over_limit_km,
+                commute_minutes=item.commute_minutes,
             )
         )
 
@@ -143,6 +148,11 @@ def apply_prime_slot_urgency(
             final_rank_score=row.final_rank_score,
             final_rank=idx + 1,
             is_ood=row.is_ood,
+            countdown_refreshed=row.countdown_refreshed,
+            is_query_bookable=row.is_query_bookable,
+            reach_tier=row.reach_tier,
+            distance_over_limit_km=row.distance_over_limit_km,
+            commute_minutes=row.commute_minutes,
         )
         for idx, row in enumerate(evaluated)
     )

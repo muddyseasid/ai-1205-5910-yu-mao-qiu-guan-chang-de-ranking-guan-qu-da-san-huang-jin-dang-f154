@@ -23,6 +23,12 @@ class StageAttributionSummary:
     total_allocated_slots: int
     conservation_verified: bool
     circuit_breaker_bypass: bool
+    # M0 query-time horizon diagnostics (defaulted for backward compatibility).
+    refreshed_countdown_count: int = 0
+    bookable_candidate_count: int = 0
+    within_commute_selected: int = 0
+    reachable_overflow_selected: int = 0
+    quota_weights_rebased: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

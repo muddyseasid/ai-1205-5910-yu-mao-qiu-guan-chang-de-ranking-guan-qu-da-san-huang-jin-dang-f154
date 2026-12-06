@@ -6,12 +6,17 @@ from decimal import Decimal, ROUND_FLOOR
 from typing import Mapping
 
 from ..prime_slot_urgency.contracts import PrimeSlotCourtItem, PrimeSlotUrgencyBatch
+from ..query_time_horizon.contracts import (
+    TIER_REACHABLE_OVERFLOW,
+    TIER_WITHIN_COMMUTE,
+)
 from .contracts import (
     DistrictQuotaAllocation,
     QuotaAllocationResult,
     QuotaConservationError,
     RankedBookingCourt,
 )
+from .weight_rebaser import resolve_quota_weights
 
 
 def allocate_largest_remainder(
@@ -130,20 +135,66 @@ def allocate_largest_remainder(
     return base_alloc, details
 
 
+def _is_within_commute(item: PrimeSlotCourtItem) -> bool:
+    """Within-commute bookable courts anchor the primary ranking list."""
+    tier = getattr(item, "reach_tier", "") or ""
+    if tier:
+        return tier == TIER_WITHIN_COMMUTE
+    # Backward-compatible fallback when M0 annotations are absent.
+    return True
+
+
+def _is_reachable_overflow(item: PrimeSlotCourtItem) -> bool:
+    """Reachable over-limit courts are only used as elastic overflow fill."""
+    return (getattr(item, "reach_tier", "") or "") == TIER_REACHABLE_OVERFLOW
+
+
 def select_courts_by_quota(
     urgency_batch: PrimeSlotUrgencyBatch,
     district_weights: Mapping[str, float],
     top_k: int,
     min_floor: int = 0,
     max_cap: int | None = None,
+    query_district: str = "",
+    anchor_share: float | None = None,
 ) -> QuotaAllocationResult:
-    """Select final top-k courts respecting conserved district display quotas."""
+    """Select final top-k courts respecting conserved district display quotas.
+
+    Selection is layered: within-commute bookable courts fill the primary quota
+    seats first; reachable over-limit courts are only pulled in as elastic overflow
+    when the within-commute supply cannot fill the requested slots. Unreachable or
+    unbookable courts are never selected.
+    """
     items = list(urgency_batch.items)
-    effective_total = min(max(0, int(top_k)), len(items))
+    # Only bookable, physically reachable courts are eligible for the ranking.
+    eligible_items = [
+        item
+        for item in items
+        if getattr(item, "is_query_bookable", True)
+        and (_is_within_commute(item) or _is_reachable_overflow(item))
+    ]
+    effective_total = min(max(0, int(top_k)), len(eligible_items))
+    base_weights = {k.strip().lower(): float(v) for k, v in district_weights.items()}
+    effective_weights, rebased = resolve_quota_weights(
+        base_weights,
+        query_district,
+        anchor_share=0.5 if anchor_share is None else anchor_share,
+    )
+    for item in items:
+        effective_weights.setdefault(item.district_code, 0.05)
+    # Re-normalize so the reported effective weights stay self-consistent after
+    # any implicit district was appended; the Hamilton pass normalizes again.
+    weight_sum = sum(effective_weights.values())
+    if weight_sum > 0.0:
+        effective_weights = {
+            district: round(weight / weight_sum, 6)
+            for district, weight in effective_weights.items()
+        }
+
     if effective_total == 0:
         alloc_map, details = allocate_largest_remainder(
             0,
-            district_weights or {"default": 1.0},
+            effective_weights or {"default": 1.0},
             min_floor=0,
             max_cap=max_cap,
         )
@@ -158,41 +209,69 @@ def select_courts_by_quota(
             district_allocations=details,
             selected_courts=(),
             quota_metadata={},
+            query_district=query_district,
+            quota_weights_rebased=rebased,
+            effective_district_weights=effective_weights,
         )
-
-    active_weights = {k.strip().lower(): float(v) for k, v in district_weights.items()}
-    for item in items:
-        active_weights.setdefault(item.district_code, 0.05)
 
     target_quotas, raw_details = allocate_largest_remainder(
         total_slots=effective_total,
-        district_weights=active_weights,
+        district_weights=effective_weights,
         min_floor=min_floor,
         max_cap=max_cap,
     )
 
+    # Primary pool: within-commute bookable courts, already sorted by final rank.
+    primary_pool = [item for item in eligible_items if _is_within_commute(item)]
+    # Elastic overflow pool: reachable but beyond the commuting distance limit.
+    overflow_pool = [item for item in eligible_items if _is_reachable_overflow(item)]
+
     chosen_entries: list[tuple[PrimeSlotCourtItem, str]] = []
     chosen_ids: set[str] = set()
-    district_taken: dict[str, int] = {d: 0 for d in active_weights}
+    district_taken: dict[str, int] = {d: 0 for d in effective_weights}
+    within_selected = 0
+    overflow_selected = 0
 
-    # Pass 1: honor district primary quota seats in priority rank order
-    for item in items:
-        if len(chosen_entries) >= effective_total:
-            break
-        quota = target_quotas.get(item.district_code, 0)
-        if district_taken.get(item.district_code, 0) < quota:
-            chosen_entries.append((item, "primary_quota"))
+    def _try_fill(pool: list[PrimeSlotCourtItem], bucket_source: str) -> None:
+        """Fill remaining seats from a pool while honoring district quota caps."""
+        nonlocal within_selected, overflow_selected
+        for item in pool:
+            if len(chosen_entries) >= effective_total:
+                break
+            if item.court_id in chosen_ids:
+                continue
+            quota = target_quotas.get(item.district_code, 0)
+            if district_taken.get(item.district_code, 0) >= quota:
+                continue
+            chosen_entries.append((item, bucket_source))
             chosen_ids.add(item.court_id)
             district_taken[item.district_code] = district_taken.get(item.district_code, 0) + 1
+            if bucket_source == "primary_quota":
+                within_selected += 1
+            else:
+                overflow_selected += 1
 
-    # Pass 2: redistribute unfilled quota slots from districts with fewer candidates
-    for item in items:
-        if len(chosen_entries) >= effective_total:
-            break
-        if item.court_id not in chosen_ids:
-            chosen_entries.append((item, "spillover_fill"))
-            chosen_ids.add(item.court_id)
-            district_taken[item.district_code] = district_taken.get(item.district_code, 0) + 1
+    # Pass 1: within-commute courts claim the primary district quota seats.
+    _try_fill(primary_pool, "primary_quota")
+
+    # Pass 2: elastic overflow — reachable far courts backfill unfilled quota seats.
+    if len(chosen_entries) < effective_total:
+        _try_fill(overflow_pool, "reachable_overflow")
+
+    # Pass 3: spillover across district lines (supply shortage) within-commute first.
+    if len(chosen_entries) < effective_total:
+        for item in primary_pool + overflow_pool:
+            if len(chosen_entries) >= effective_total:
+                break
+            if item.court_id not in chosen_ids:
+                source = "spillover_fill"
+                chosen_entries.append((item, source))
+                chosen_ids.add(item.court_id)
+                district_taken[item.district_code] = district_taken.get(item.district_code, 0) + 1
+                if _is_reachable_overflow(item):
+                    overflow_selected += 1
+                else:
+                    within_selected += 1
 
     chosen_entries.sort(key=lambda pair: (pair[0].final_rank, pair[0].court_id))
     selected_courts = tuple(
@@ -213,6 +292,12 @@ def select_courts_by_quota(
             urgency_boost=item.urgency_boost,
             final_rank_score=item.final_rank_score,
             quota_bucket_source=source,
+            is_query_bookable=getattr(item, "is_query_bookable", True),
+            reach_tier=getattr(item, "reach_tier", ""),
+            within_commute_limit=_is_within_commute(item),
+            distance_over_limit_km=getattr(item, "distance_over_limit_km", 0.0),
+            commute_minutes=getattr(item, "commute_minutes", 0.0),
+            countdown_refreshed=getattr(item, "countdown_refreshed", False),
         )
         for idx, (item, source) in enumerate(chosen_entries)
     )
@@ -246,4 +331,9 @@ def select_courts_by_quota(
         district_allocations=final_details,
         selected_courts=selected_courts,
         quota_metadata=district_taken,
+        query_district=query_district,
+        quota_weights_rebased=rebased,
+        effective_district_weights=effective_weights,
+        within_commute_selected=within_selected,
+        reachable_overflow_selected=overflow_selected,
     )

@@ -64,6 +64,9 @@ def run_rerank(
     top_k: int | None = None,
     db_path: str | Path | None = None,
     export_evidence: str | Path | None = None,
+    query_time_hhmm: str | None = None,
+    query_district: str | None = None,
+    max_distance_km: float | None = None,
 ) -> dict[str, Any]:
     """Run ranking over caller-specified venue & request JSON files."""
     venues = load_json_file(venues_path)
@@ -72,6 +75,12 @@ def run_rerank(
     req_obj["candidates"] = venues
     if top_k is not None:
         req_obj["top_k"] = top_k
+    if query_time_hhmm is not None:
+        req_obj["query_time_hhmm"] = query_time_hhmm
+    if query_district is not None:
+        req_obj["query_district"] = query_district
+    if max_distance_km is not None:
+        req_obj["max_distance_km"] = max_distance_km
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         resolved_db = Path(db_path) if db_path else Path(tmp_dir) / "cli_rank.db"
@@ -139,6 +148,12 @@ def build_parser() -> argparse.ArgumentParser:
     rerank_p.add_argument("--top-k", type=int, default=None)
     rerank_p.add_argument("--db-path", default=None)
     rerank_p.add_argument("--export-evidence", default=None)
+    rerank_p.add_argument("--query-time", dest="query_time_hhmm", default=None,
+                          help="Override request query instant, e.g. 19:10")
+    rerank_p.add_argument("--query-district", dest="query_district", default=None,
+                          help="Override player anchor district for quota rebasing")
+    rerank_p.add_argument("--max-distance", dest="max_distance_km", type=float, default=None,
+                          help="Override commuting distance limit in km")
 
     deploy_p = sub.add_parser("deploy-policy", help="Deploy new rerank policy revision")
     deploy_p.add_argument("--version", required=True)
@@ -168,6 +183,9 @@ def main(argv: list[str] | None = None) -> int:
             top_k=args.top_k,
             db_path=args.db_path,
             export_evidence=args.export_evidence,
+            query_time_hhmm=args.query_time_hhmm,
+            query_district=args.query_district,
+            max_distance_km=args.max_distance_km,
         )
     elif args.command == "deploy-policy":
         output = run_deploy_policy(

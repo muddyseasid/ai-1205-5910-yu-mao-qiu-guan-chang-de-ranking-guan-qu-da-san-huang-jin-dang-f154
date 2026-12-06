@@ -61,8 +61,14 @@ class BookingQuotaAllocatorService:
         district_weights: Mapping[str, float] | None = None,
         min_floor: int | None = None,
         max_cap: int | None = None,
+        query_district: str = "",
+        anchor_share: float | None = None,
     ) -> QuotaAllocationResult:
-        """Select top-k courts honoring conserved district display quotas."""
+        """Select top-k courts honoring conserved district display quotas.
+
+        When ``query_district`` is provided the quota weights are rebased so the
+        player's current district anchors the Hamilton allocation.
+        """
         weights = district_weights if district_weights is not None else self._default_weights
         floor_val = self._min_floor if min_floor is None else min_floor
         cap_val = self._max_cap if max_cap is None else max_cap
@@ -72,4 +78,6 @@ class BookingQuotaAllocatorService:
             top_k=top_k,
             min_floor=floor_val,
             max_cap=cap_val,
+            query_district=query_district,
+            anchor_share=anchor_share,
         )

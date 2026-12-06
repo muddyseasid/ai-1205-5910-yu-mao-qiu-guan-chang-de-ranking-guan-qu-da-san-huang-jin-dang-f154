@@ -64,6 +64,11 @@ def assemble_evidence_record(
         total_allocated_slots=quota_result.total_allocated_slots,
         conservation_verified=quota_result.conservation_verified,
         circuit_breaker_bypass=diversity_batch.circuit_breaker_bypass,
+        refreshed_countdown_count=sum(1 for item in urgency_batch.items if item.countdown_refreshed),
+        bookable_candidate_count=sum(1 for item in urgency_batch.items if item.is_query_bookable),
+        within_commute_selected=quota_result.within_commute_selected,
+        reachable_overflow_selected=quota_result.reachable_overflow_selected,
+        quota_weights_rebased=quota_result.quota_weights_rebased,
     )
 
     top_courts = tuple(
@@ -74,8 +79,15 @@ def assemble_evidence_record(
             "district_code": c.district_code,
             "brand_code": c.brand_code,
             "slot_start_hhmm": c.slot_start_hhmm,
+            "minutes_to_kickoff": c.minutes_to_kickoff,
             "is_prime_window": c.is_prime_window,
             "is_ood": c.is_ood,
+            "is_query_bookable": c.is_query_bookable,
+            "reach_tier": c.reach_tier,
+            "within_commute_limit": c.within_commute_limit,
+            "distance_over_limit_km": c.distance_over_limit_km,
+            "commute_minutes": c.commute_minutes,
+            "countdown_refreshed": c.countdown_refreshed,
             "urgency_boost": c.urgency_boost,
             "final_rank_score": c.final_rank_score,
             "quota_bucket_source": c.quota_bucket_source,

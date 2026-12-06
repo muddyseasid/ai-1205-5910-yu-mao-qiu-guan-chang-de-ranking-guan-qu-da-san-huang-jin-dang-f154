@@ -50,6 +50,11 @@ def scatter_with_window(
                 district_collision_in_window=0,
                 brand_collision_in_window=0,
                 is_ood=item.is_ood,
+                countdown_refreshed=item.countdown_refreshed,
+                is_query_bookable=item.is_query_bookable,
+                reach_tier=item.reach_tier,
+                distance_over_limit_km=item.distance_over_limit_km,
+                commute_minutes=item.commute_minutes,
             )
             for idx, item in enumerate(candidates)
         )
@@ -118,6 +123,11 @@ def scatter_with_window(
                 district_collision_in_window=best_d_hits,
                 brand_collision_in_window=best_b_hits,
                 is_ood=chosen.is_ood,
+                countdown_refreshed=chosen.countdown_refreshed,
+                is_query_bookable=chosen.is_query_bookable,
+                reach_tier=chosen.reach_tier,
+                distance_over_limit_km=chosen.distance_over_limit_km,
+                commute_minutes=chosen.commute_minutes,
             )
         )
 

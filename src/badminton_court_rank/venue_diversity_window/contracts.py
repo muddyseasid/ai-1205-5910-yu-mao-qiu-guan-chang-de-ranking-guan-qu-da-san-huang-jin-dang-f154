@@ -53,6 +53,11 @@ class ScatteredCourtItem:
     district_collision_in_window: int
     brand_collision_in_window: int
     is_ood: bool
+    countdown_refreshed: bool = False
+    is_query_bookable: bool = True
+    reach_tier: str = ""
+    distance_over_limit_km: float = 0.0
+    commute_minutes: float = 0.0
 
 
 @dataclass(frozen=True)

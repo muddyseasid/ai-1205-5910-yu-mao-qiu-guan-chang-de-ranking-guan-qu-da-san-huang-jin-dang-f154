@@ -48,6 +48,13 @@ class CourtCandidateInput:
     minutes_to_kickoff: Any
     historical_ctr: Any = 0.22
     historical_rebook: Any = 0.40
+    # M0-refreshed countdown and bookability flag. When provided, the refreshed
+    # countdown supersedes the stale source minutes_to_kickoff for the whole pipeline.
+    refreshed_minutes_to_kickoff: Any = None
+    is_query_bookable: Any = None
+    reach_tier: str = ""
+    distance_over_limit_km: Any = 0.0
+    commute_minutes: Any = 0.0
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "CourtCandidateInput":
@@ -71,6 +78,11 @@ class CourtCandidateInput:
             minutes_to_kickoff=raw.get("minutes_to_kickoff", 60),
             historical_ctr=raw.get("historical_ctr", 0.22),
             historical_rebook=raw.get("historical_rebook", 0.40),
+            refreshed_minutes_to_kickoff=raw.get("refreshed_minutes_to_kickoff"),
+            is_query_bookable=raw.get("is_query_bookable"),
+            reach_tier=str(raw.get("reach_tier", "")).strip(),
+            distance_over_limit_km=raw.get("distance_over_limit_km", 0.0),
+            commute_minutes=raw.get("commute_minutes", 0.0),
         )
 
 
@@ -101,6 +113,12 @@ class CourtFeatureVector:
     normalized_features: dict[str, float]
     sanitized_fields: tuple[str, ...] = ()
     preferred_surface_match: float = 0.0
+    # M0 query-time horizon annotations carried downstream for ranking/selection.
+    countdown_refreshed: bool = False
+    is_query_bookable: bool = True
+    reach_tier: str = ""
+    distance_over_limit_km: float = 0.0
+    commute_minutes: float = 0.0
 
 
 @dataclass(frozen=True)

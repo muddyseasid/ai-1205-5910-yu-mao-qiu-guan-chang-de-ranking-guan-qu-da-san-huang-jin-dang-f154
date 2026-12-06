@@ -20,7 +20,37 @@
 | `historical_pos` | `int` | `[1, 100]` | 历史默认列表曝光顺位 |
 | `exposure_propensity` | `float` | `[0.0, 1.0]` | 曝光倾向概率，用于 IPS 纠偏 |
 | `slot_start_hhmm` | `str` | `HH:MM`（`00:00`–`23:59`） | 开场时刻 |
-| `minutes_to_kickoff` | `int` | `[-240, 1440]`；`< 0` 视为已过期 | 距开场剩余分钟数 |
+| `minutes_to_kickoff` | `int` | `[-240, 1440]`；`< 0` 视为已过期 | 源数据距开场分钟数；M0 会按本次查询时刻重算并覆盖 |
+
+## 1.1 查询时效与通勤请求字段 (M0 `QueryTimeContext`)
+
+| 字段名 | 类型 | 取值范围 / 约束 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `query_time_hhmm` | `str` | `HH:MM`；非法时 `query_time_valid=False` 并回退源倒计时 | 本次查询时刻，驱动倒计时重算 |
+| `query_district` | `str` | 小写馆区码（如 `haidian`） | 球友当前所在馆区，作为配额权重重定基锚点 |
+| `max_distance_km` | `float` | `>= 0`，默认 `8.0` | 通勤距离上限，划分通勤内/超距 |
+| `commute_speed_kmh` | `float` | `> 0`，默认 `24.0` | 估算通勤分钟的平均时速（km/h） |
+| `commute_buffer_minutes` | `int` | `>= 0`，默认 `10` | 到场安全缓冲，可达判定预留分钟 |
+
+### 可达性分层 (`reach_tier`)
+
+| 分层值 | 判定条件 | 选场语义 |
+| :--- | :--- | :--- |
+| `within_commute` | 可订且 `distance_km <= max_distance_km` 且物理可达 | 主榜单，优先按馆区主配额填充 |
+| `reachable_overflow` | 可订、超距但通勤时间仍赶得上开场 | 弹性补位，仅在通勤内供给不足时补入 |
+| `unreachable` | 可订但 `commute_minutes > minutes_to_kickoff - buffer` | 硬排除，永不入榜 |
+| `unbookable` | 倒计时 `< 0`（过期）或 `vacant_court_count = 0`（售罄） | 硬排除，永不入榜 |
+
+## 1.2 查询时效输出字段 (rerank 响应)
+
+| 字段名 | 类型 | 含义 |
+| :--- | :--- | :--- |
+| `countdown_refreshed_count` | `int` | 本次查询成功重算倒计时的候选数 |
+| `bookable_candidate_count` / `expired_candidate_count` | `int` | 重算后可订 / 已过期候选数 |
+| `within_commute_candidate_count` / `reachable_overflow_candidate_count` / `unreachable_candidate_count` | `int` | 各可达性分层候选数 |
+| `quota_weights_rebased` | `bool` | 是否因 `query_district` 触发了配额权重重定基 |
+| `effective_district_weights` | `dict[str, float]` | 重定基后实际用于 Hamilton 分配的馆区权重 |
+| `within_commute_selected` / `reachable_overflow_selected` | `int` | 最终榜单中来自通勤内 / 超距弹性补位的席位数 |
 
 ## 2. 精排与重排核心输出字段
 
@@ -38,7 +68,13 @@
 | `urgency_boost` | M4 | `float` | 黄金档空场临近开场指数衰减加分 |
 | `final_rank_score` | M4 | `float` | 终排综合分数（`scattered_score + urgency_boost + expiry_penalty`） |
 | `allocated_slots` | M5 | `int` | 最大余额法分配的馆区目标展示名额 |
-| `quota_bucket_source` | M5 | `str` | `primary_quota`（主配额命中）或 `spillover_fill`（供给缺口顺延） |
+| `quota_bucket_source` | M5 | `str` | `primary_quota`（主配额命中）、`reachable_overflow`（超距弹性补位）或 `spillover_fill`（供给缺口顺延） |
+| `reach_tier` | M0/M5 | `str` | 可达性分层：`within_commute` / `reachable_overflow` / `unreachable` / `unbookable` |
+| `within_commute_limit` | M0/M5 | `bool` | 是否落在通勤距离上限内 |
+| `distance_over_limit_km` | M0/M5 | `float` | 超出通勤上限的公里数（上限内为 `0.0`） |
+| `commute_minutes` | M0/M5 | `float` | 按 `distance_km / commute_speed_kmh` 估算的通勤分钟 |
+| `is_query_bookable` | M0/M5 | `bool` | 按本次查询重算后是否仍可订（未过期且有空场） |
+| `countdown_refreshed` | M0/M5 | `bool` | 该场倒计时是否已由本次查询时刻重算 |
 
 ## 3. SQLite WAL 持久化表结构 (`court_wal_db.py`)
 
